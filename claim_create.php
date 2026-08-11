@@ -20,23 +20,51 @@ $users = get_users_for_select($selectedLocationId);
 $groups = active_claim_groups_for_select($selectedLocationId);
 
 
+function claim_group_normalized_name(array $group): string
+{
+    $name = trim((string)($group['name'] ?? ''));
+
+    return function_exists('mb_strtolower')
+        ? mb_strtolower($name, 'UTF-8')
+        : strtolower($name);
+}
+
 function claim_group_canonical_key(array $group): string
 {
-    $name = strtolower(trim((string)($group['name'] ?? '')));
+    $name = claim_group_normalized_name($group);
 
-    if (strpos($name, 'logistik') !== false) {
-        return 'logistik';
+    /*
+     * „Verwaltung“ ist die aktuelle Bezeichnung.
+     * „Logistik“ bleibt als Altbezeichnung kompatibel, damit ältere oder
+     * doppelte Datensätze weiterhin korrekt zusammengeführt werden.
+     */
+    if (
+        strpos($name, 'verwaltung') !== false
+        || strpos($name, 'logistik') !== false
+    ) {
+        return 'verwaltung';
     }
 
-    if (strpos($name, 'qualität') !== false || strpos($name, 'qualitaet') !== false || strpos($name, 'quality') !== false) {
+    if (
+        strpos($name, 'qualität') !== false
+        || strpos($name, 'qualitaet') !== false
+        || strpos($name, 'quality') !== false
+    ) {
         return 'qualitaet';
     }
 
-    if (strpos($name, 'verkauf') !== false || strpos($name, 'vertrieb') !== false || strpos($name, 'sales') !== false) {
+    if (
+        strpos($name, 'verkauf') !== false
+        || strpos($name, 'vertrieb') !== false
+        || strpos($name, 'sales') !== false
+    ) {
         return 'verkauf';
     }
 
-    if (strpos($name, 'management') !== false || strpos($name, 'managment') !== false) {
+    if (
+        strpos($name, 'management') !== false
+        || strpos($name, 'managment') !== false
+    ) {
         return 'management';
     }
 
@@ -76,7 +104,16 @@ function claim_group_dedupe_for_select(array $groups): array
         }
     }
 
-    $order = ['logistik' => 10, 'qualitaet' => 20, 'verkauf' => 30, 'management' => 40];
+    /*
+     * Gewünschte fachliche Reihenfolge.
+     * Verwaltung ersetzt die frühere Bezeichnung Logistik.
+     */
+    $order = [
+        'verwaltung' => 10,
+        'qualitaet' => 20,
+        'verkauf' => 30,
+        'management' => 40,
+    ];
 
     uasort($out, static function (array $a, array $b) use ($order): int {
         $ak = claim_group_canonical_key($a);
@@ -86,7 +123,10 @@ function claim_group_dedupe_for_select(array $groups): array
         $bo = $order[$bk] ?? 999;
 
         if ($ao === $bo) {
-            return strcasecmp((string)($a['name'] ?? ''), (string)($b['name'] ?? ''));
+            return strcasecmp(
+                (string)($a['name'] ?? ''),
+                (string)($b['name'] ?? '')
+            );
         }
 
         return $ao <=> $bo;
@@ -97,35 +137,34 @@ function claim_group_dedupe_for_select(array $groups): array
 
 function claim_group_owner_label(array $group): string
 {
-    $name = strtolower((string)($group['name'] ?? ''));
     $description = trim((string)($group['description'] ?? ''));
 
-    if (strpos($name, 'logistik') !== false) {
-        return 'Operations Leitung · Manuel Edel';
+    /*
+     * Die DB-Beschreibung ist die führende Quelle.
+     * Damit können Leitung oder Ansprechpartner später direkt in der
+     * Gruppenverwaltung geändert werden, ohne diese PHP-Datei anzupassen.
+     */
+    if ($description !== '') {
+        return $description;
     }
 
-    if (strpos($name, 'qualität') !== false || strpos($name, 'qualitaet') !== false || strpos($name, 'quality') !== false) {
-        return 'Moritz Maucher';
-    }
-
-    if (strpos($name, 'verkauf') !== false || strpos($name, 'vertrieb') !== false || strpos($name, 'sales') !== false) {
-        return 'Marvin Maier · Rachid Kadi';
-    }
-
-    if (strpos($name, 'management') !== false || strpos($name, 'managment') !== false) {
-        return 'Christian Besier · Andreas Klug';
-    }
-
-    return $description !== '' ? $description : (!empty($group['standort_id']) ? 'Standortgruppe' : 'Globale Gruppe');
+    /*
+     * Nur als Rückfall, falls bei einer Gruppe keine Beschreibung gepflegt ist.
+     */
+    return match (claim_group_canonical_key($group)) {
+        'verwaltung' => 'Operations Leitung · Manuel Edel',
+        'qualitaet' => 'Moritz Maucher',
+        'verkauf' => 'Marvin Maier · Rachid Kadi',
+        'management' => 'Christian Besier · Andreas Klug',
+        default => !empty($group['standort_id'])
+            ? 'Standortgruppe'
+            : 'Globale Gruppe',
+    };
 }
 
 function claim_group_is_mandatory_quality(array $group): bool
 {
-    $name = strtolower((string)($group['name'] ?? ''));
-
-    return strpos($name, 'qualität') !== false
-        || strpos($name, 'qualitaet') !== false
-        || strpos($name, 'quality') !== false;
+    return claim_group_canonical_key($group) === 'qualitaet';
 }
 
 $groups = claim_group_dedupe_for_select($groups);
@@ -314,11 +353,6 @@ require __DIR__ . '/header.php';
                     <label class="form-label" id="sourceNumberLabel">Quellnummer / Bezug</label>
                     <input name="source_number" id="sourceNumberInput" class="form-control" maxlength="120" placeholder="z. B. Workbench-Nr., Schadensmeldung, Lieferschein, Mail-Betreff">
                     <div class="form-text" id="sourceNumberHint">Bei Workbench-Quelle z. B. Schadensmeldungsnummer oder Vorgangsnummer eintragen.</div>
-                </div>
-
-                <div class="col-md-3">
-                    <label class="form-label">Quellnummer</label>
-                    <input name="source_number" class="form-control" placeholder="z. B. WA-2828">
                 </div>
 
                 <div class="col-md-6">

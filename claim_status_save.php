@@ -1,5 +1,9 @@
 <?php
-require_once __DIR__ . '/auth.php';
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/claim_close_notify.php';
 
 require_login();
@@ -11,9 +15,16 @@ if (!can_edit()) {
 }
 
 $claimId = (int)($_POST['claim_id'] ?? 0);
+
+if ($claimId <= 0) {
+    flash('danger', 'Ungültige Reklamation.');
+    redirect('claims.php');
+}
+
 require_claim_access($claimId);
 
 $status = (string)($_POST['status'] ?? 'new');
+$closeSource = trim((string)($_POST['close_source'] ?? ''));
 $allowed = ['new','in_progress','waiting','overdue','closed','rejected','archived'];
 
 if (!in_array($status, $allowed, true)) {
@@ -45,21 +56,96 @@ $user = current_user();
 $userId = (int)($user['id'] ?? 0);
 $oldStatus = (string)($claim['status'] ?? '');
 
+if ($status === 'closed' && $oldStatus !== 'closed') {
+    if ($closeSource !== 'd8') {
+        flash(
+            'danger',
+            'Die Reklamation kann nur nach dem Speichern von D8 über den Abschlussdialog abgeschlossen werden.'
+        );
+        redirect('claim_view.php?id=' . $claimId . '#stepD8');
+    }
+
+    $unfinishedStepsStmt = $db->prepare("SELECT step_key, title, status
+        FROM claim_steps
+        WHERE claim_id = ?
+          AND status <> 'done'
+        ORDER BY step_key ASC");
+    $unfinishedStepsStmt->execute([$claimId]);
+    $unfinishedSteps = $unfinishedStepsStmt->fetchAll();
+
+    if ($unfinishedSteps) {
+        $stepLabels = array_map(
+            static fn(array $row): string =>
+                (string)($row['step_key'] ?? '-')
+                . ' · '
+                . (string)($row['title'] ?? ''),
+            array_slice($unfinishedSteps, 0, 4)
+        );
+
+        flash(
+            'danger',
+            'Abschluss nicht möglich: Noch nicht alle D-Schritte sind erledigt. Offen: '
+            . implode(', ', $stepLabels)
+            . (count($unfinishedSteps) > 4 ? ' …' : '')
+        );
+        redirect('claim_view.php?id=' . $claimId . '#stepD8');
+    }
+
+    $openActionsStmt = $db->prepare("SELECT
+            a.title,
+            a.status,
+            COALESCE(NULLIF(u.name, ''), 'Nicht zugewiesen') AS responsible_name
+        FROM claim_actions a
+        LEFT JOIN users u ON u.id = a.responsible_user_id
+        WHERE a.claim_id = ?
+          AND a.status IN ('open', 'in_progress')
+        ORDER BY
+            CASE WHEN a.due_date IS NULL THEN 1 ELSE 0 END,
+            a.due_date ASC,
+            a.created_at ASC");
+    $openActionsStmt->execute([$claimId]);
+    $openActions = $openActionsStmt->fetchAll();
+
+    if ($openActions) {
+        $actionLabels = array_map(
+            static function (array $row): string {
+                $title = trim((string)($row['title'] ?? 'Maßnahme')) ?: 'Maßnahme';
+                $name = trim((string)($row['responsible_name'] ?? 'Nicht zugewiesen')) ?: 'Nicht zugewiesen';
+
+                return $title . ' – ' . $name;
+            },
+            array_slice($openActions, 0, 4)
+        );
+
+        flash(
+            'danger',
+            'Abschluss nicht möglich: Folgende vergebene Maßnahme wurde noch nicht erledigt: '
+            . implode(', ', $actionLabels)
+            . (count($openActions) > 4 ? ' …' : '')
+        );
+        redirect('claim_view.php?id=' . $claimId . '#actions');
+    }
+}
+
 $setParts = ['status = ?'];
 $params = [$status];
 
 if ($status === 'closed') {
-    if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_by')) {
-        $setParts[] = 'closed_by = ?';
-        $params[] = $userId;
-    }
-    if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_at')) {
-        $setParts[] = 'closed_at = NOW()';
+    if ($oldStatus !== 'closed') {
+        if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_by')) {
+            $setParts[] = 'closed_by = ?';
+            $params[] = $userId;
+        }
+
+        if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_at')) {
+            $setParts[] = 'closed_at = NOW()';
+        }
     }
 } else {
     if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_by')) {
         $setParts[] = 'closed_by = NULL';
     }
+
     if (function_exists('db_column_exists') && db_column_exists('claims', 'closed_at')) {
         $setParts[] = 'closed_at = NULL';
     }
@@ -67,14 +153,20 @@ if ($status === 'closed') {
 
 $params[] = $claimId;
 
-$updateStmt = $db->prepare('UPDATE claims SET ' . implode(', ', $setParts) . ' WHERE id = ?');
+$updateStmt = $db->prepare(
+    'UPDATE claims SET ' . implode(', ', $setParts) . ' WHERE id = ?'
+);
 $updateStmt->execute($params);
 
 $mailInfo = ['attempted' => 0, 'sent' => 0, 'failed' => 0];
 
 if ($oldStatus !== $status) {
-    $oldLabel = function_exists('status_label') ? status_label($oldStatus) : $oldStatus;
-    $newLabel = function_exists('status_label') ? status_label($status) : $status;
+    $oldLabel = function_exists('status_label')
+        ? status_label($oldStatus)
+        : $oldStatus;
+    $newLabel = function_exists('status_label')
+        ? status_label($status)
+        : $status;
 
     if (function_exists('build_change_details')) {
         $details = build_change_details([
@@ -85,7 +177,11 @@ if ($oldStatus !== $status) {
     }
 
     if (function_exists('log_history')) {
-        log_history($claimId, $status === 'closed' ? 'Fall abgeschlossen' : 'Fallstatus geändert', $details);
+        log_history(
+            $claimId,
+            $status === 'closed' ? 'Fall abgeschlossen' : 'Fallstatus geändert',
+            $details
+        );
     }
 
     if ($status === 'closed') {
@@ -94,21 +190,40 @@ if ($oldStatus !== $status) {
         if (function_exists('log_history')) {
             $mailDetails = 'Benachrichtigung beim Abschluss: '
                 . (int)$mailInfo['sent'] . ' gesendet'
-                . ((int)$mailInfo['failed'] > 0 ? ', ' . (int)$mailInfo['failed'] . ' fehlgeschlagen' : '')
+                . ((int)$mailInfo['failed'] > 0
+                    ? ', ' . (int)$mailInfo['failed'] . ' fehlgeschlagen'
+                    : '')
                 . '.';
-            log_history($claimId, 'Abschluss-Benachrichtigung versendet', $mailDetails);
+
+            log_history(
+                $claimId,
+                'Abschluss-Benachrichtigung versendet',
+                $mailDetails
+            );
         }
     }
 }
 
 if ($status === 'closed') {
-    if ((int)$mailInfo['attempted'] > 0) {
-        flash('success', 'Reklamation wurde abgeschlossen. Benachrichtigung: ' . (int)$mailInfo['sent'] . ' E-Mail(s) gesendet.');
+    if ($oldStatus === 'closed') {
+        flash('success', 'Die Reklamation ist bereits abgeschlossen.');
+    } elseif ((int)$mailInfo['attempted'] > 0) {
+        flash(
+            'success',
+            'Reklamation wurde abgeschlossen und als erledigt markiert. '
+            . (int)$mailInfo['sent'] . ' E-Mail(s) wurden versendet.'
+        );
     } else {
-        flash('warning', 'Reklamation wurde abgeschlossen. Es wurden keine gültigen E-Mail-Empfänger gefunden.');
+        flash(
+            'warning',
+            'Reklamation wurde abgeschlossen. Es wurden keine gültigen E-Mail-Empfänger gefunden.'
+        );
     }
 } else {
     flash('success', 'Fallstatus wurde gespeichert.');
 }
 
-redirect('claim_view.php?id=' . $claimId);
+redirect(
+    'claim_view.php?id=' . $claimId
+    . ($status === 'closed' ? '#stepD8' : '')
+);

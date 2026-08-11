@@ -5,32 +5,10 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/qm_helper.php';
+require_once __DIR__ . '/analytics_access_helper.php';
 require_login();
 
 
-function analytics_can_view(?array $user = null): bool
-{
-    if (!$user) {
-        $user = current_user();
-    }
-
-    if (!$user) {
-        return false;
-    }
-
-    $role = strtolower(trim((string)($user['role'] ?? '')));
-
-    return in_array($role, [
-        'admin',
-        'quality',
-        'qualität',
-        'qualitaet',
-        'management',
-        'managment',
-        'betriebsmanagement',
-        'betriebsmanagment',
-    ], true);
-}
 
 if (!analytics_can_view()) {
     http_response_code(403);

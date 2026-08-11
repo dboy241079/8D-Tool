@@ -98,16 +98,219 @@ $returnTo = 'my_actions.php?status=' . rawurlencode($status) . ($q !== '' ? '&q=
 require __DIR__ . '/header.php';
 ?>
 <style>
+    .my-actions-page-head {
+        gap: 1rem;
+    }
+
+    .action-list-card {
+        overflow: hidden;
+        border: 1px solid rgba(148, 163, 184, .2);
+        border-radius: 20px;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, .045);
+    }
+
+    .action-list-card .card-header {
+        min-height: 54px;
+        padding: .85rem 1rem;
+        border-bottom: 1px solid rgba(148, 163, 184, .16);
+    }
+
+    .action-result-count {
+        padding: .42rem .68rem;
+        border: 1px solid rgba(148, 163, 184, .2);
+        background: #f8fafc;
+        color: #475569;
+        font-size: .76rem;
+        font-weight: 800;
+    }
+
+    .action-modern-table {
+        min-width: 960px;
+        font-size: .84rem;
+    }
+
+    .action-modern-table thead th {
+        padding: .72rem .68rem;
+        color: #64748b;
+        font-size: .72rem;
+        font-weight: 850;
+        letter-spacing: .045em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .action-modern-table tbody td {
+        padding: .82rem .68rem;
+        border-color: rgba(148, 163, 184, .14);
+        vertical-align: middle;
+    }
+
     .action-click-row {
         cursor: pointer;
     }
 
-    .claim-open-link {
+    .action-click-row > td {
+        background: #fff !important;
+        transition: background .15s ease;
+    }
+
+    .action-click-row:hover > td {
+        background: #f8fbff !important;
+    }
+
+    .action-click-row > td:first-child {
+        border-left: 4px solid transparent;
+    }
+
+    .action-click-row.is-green > td:first-child {
+        border-left-color: #198754;
+    }
+
+    .action-click-row.is-yellow > td:first-child {
+        border-left-color: #d59a00;
+    }
+
+    .action-click-row.is-red > td:first-child {
+        border-left-color: #dc3545;
+    }
+
+    .action-click-row.is-done > td:first-child {
+        border-left-color: #94a3b8;
+    }
+
+    .action-click-row.is-unread > td {
+        background: #fbfdff !important;
+    }
+
+    .action-due-cell {
+        width: 14%;
+        min-width: 120px;
+        white-space: nowrap;
+    }
+
+    .action-main-cell {
+        width: 38%;
+        min-width: 330px;
+    }
+
+    .action-location-cell {
+        width: 12%;
+        min-width: 112px;
+        white-space: nowrap;
+    }
+
+    .action-step-cell {
+        width: 14%;
+        min-width: 130px;
+    }
+
+    .action-status-cell {
+        width: 10%;
+        min-width: 112px;
+        white-space: nowrap;
+    }
+
+    .action-controls-cell {
+        width: 12%;
+        min-width: 168px;
+        white-space: nowrap;
+    }
+
+    .action-due-date {
+        color: #0f172a;
+        font-size: .91rem;
+        font-weight: 850;
+    }
+
+    .action-due-state {
+        margin-top: .18rem;
+        font-size: .74rem;
+        font-weight: 800;
+    }
+
+    .action-new-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: .32rem;
+        margin-top: .45rem;
+        color: #0d6efd;
+        font-size: .72rem;
+        font-weight: 850;
+    }
+
+    .action-new-indicator::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #0d6efd;
+        box-shadow: 0 0 0 3px rgba(13, 110, 253, .1);
+    }
+
+    .action-title {
+        color: #0f172a;
+        font-size: .91rem;
+        font-weight: 850;
+        line-height: 1.35;
+    }
+
+    .action-description {
+        display: -webkit-box;
+        overflow: hidden;
+        margin-top: .3rem;
+        color: #64748b;
+        font-size: .78rem;
+        line-height: 1.42;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .action-claim-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .38rem;
+        margin-top: .52rem;
+    }
+
+    .action-claim-number {
+        color: #0d6efd;
+        font-size: .79rem;
+        font-weight: 850;
         text-decoration: none;
     }
 
-    .claim-open-link:hover .claim-open-title {
+    .action-claim-number:hover {
         text-decoration: underline;
+    }
+
+    .action-claim-context {
+        overflow: hidden;
+        max-width: 100%;
+        color: #64748b;
+        font-size: .76rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .action-meta-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .3rem .7rem;
+        margin-top: .42rem;
+        color: #64748b;
+        font-size: .72rem;
+    }
+
+    .action-step-title {
+        display: -webkit-box;
+        overflow: hidden;
+        margin-top: .32rem;
+        color: #64748b;
+        font-size: .74rem;
+        line-height: 1.35;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
     }
 
     .action-btn-group {
@@ -117,20 +320,120 @@ require __DIR__ . '/header.php';
         gap: .35rem;
     }
 
-    .action-read-row {
-        background: transparent !important;
+    .action-btn-group .btn {
+        border-radius: 9px;
+        font-weight: 750;
     }
 
-    .action-read-row > * {
-        background: transparent !important;
+    .action-mobile-list {
+        display: grid;
+        gap: .7rem;
+        padding: .75rem;
+        background: #f8fafc;
     }
 
-    .action-read-row .claim-open-title {
-        color: #334155;
+    .action-mobile-card {
+        position: relative;
+        overflow: hidden;
+        padding: .95rem;
+        border: 1px solid rgba(148, 163, 184, .2);
+        border-left: 4px solid #94a3b8;
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, .04);
+        cursor: pointer;
+    }
+
+    .action-mobile-card.is-green {
+        border-left-color: #198754;
+    }
+
+    .action-mobile-card.is-yellow {
+        border-left-color: #d59a00;
+    }
+
+    .action-mobile-card.is-red {
+        border-left-color: #dc3545;
+    }
+
+    .action-mobile-card.is-unread {
+        background: #fbfdff;
+    }
+
+    .action-mobile-top,
+    .action-mobile-meta,
+    .action-mobile-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .45rem;
+    }
+
+    .action-mobile-top {
+        justify-content: space-between;
+    }
+
+    .action-mobile-title {
+        margin-top: .65rem;
+        color: #0f172a;
+        font-size: .94rem;
+        font-weight: 850;
+        line-height: 1.35;
+    }
+
+    .action-mobile-description {
+        display: -webkit-box;
+        overflow: hidden;
+        margin-top: .3rem;
+        color: #64748b;
+        font-size: .78rem;
+        line-height: 1.4;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    .action-mobile-meta {
+        margin-top: .7rem;
+        color: #64748b;
+        font-size: .75rem;
+    }
+
+    .action-mobile-footer {
+        justify-content: space-between;
+        margin-top: .8rem;
+        padding-top: .75rem;
+        border-top: 1px solid rgba(148, 163, 184, .16);
+    }
+
+    .action-mobile-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .4rem;
+    }
+
+    .action-mobile-buttons .btn {
+        border-radius: 9px;
+        font-weight: 750;
+    }
+
+    .action-empty {
+        padding: 2rem 1rem;
+        color: #64748b;
+        text-align: center;
+    }
+
+    @media (max-width: 767.98px) {
+        .my-actions-page-head {
+            align-items: flex-start !important;
+        }
+
+        .my-actions-page-head .btn {
+            width: 100%;
+        }
     }
 </style>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 my-actions-page-head">
     <div>
         <h1 class="h3 fw-bold mb-1">Meine Maßnahmen</h1>
         <div class="text-muted">Alle Aufgaben, für die du als Verantwortlicher eingetragen bist<?= locations_enabled() ? ' · Standort: ' . e(selected_location()['name'] ?? 'Alle Standorte') : '' ?>.</div>
@@ -210,21 +513,26 @@ require __DIR__ . '/header.php';
     </div>
 </div>
 
-<div class="card">
-    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-        <span>Maßnahmenliste</span>
-        <span class="badge bg-light text-dark"><?= count($actions) ?> Treffer</span>
+<div class="card action-list-card">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center gap-3">
+        <div>
+            <div class="fw-bold">Maßnahmenliste</div>
+            <div class="small text-muted">Klicke auf eine Zeile, um die Reklamation zu öffnen.</div>
+        </div>
+        <span class="badge rounded-pill action-result-count"><?= count($actions) ?> Treffer</span>
     </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+
+    <!-- Desktop / großes Tablet -->
+    <div class="table-responsive d-none d-lg-block">
+        <table class="table table-hover align-middle mb-0 action-modern-table">
             <thead class="table-light">
             <tr>
                 <th>Frist</th>
-                <th>Maßnahme</th>
-                <th>Reklamation</th>
+                <th>Maßnahme / Reklamation</th>
+                <th>Standort</th>
                 <th>D-Schritt</th>
                 <th>Status</th>
-                <th class="text-end">Aktion</th>
+                <th class="text-end">Bearbeitung</th>
             </tr>
             </thead>
             <tbody>
@@ -232,48 +540,102 @@ require __DIR__ . '/header.php';
                 <?php
                     $claimUrl = 'action_read_open.php?action_id=' . (int)$action['id'] . '&claim_id=' . (int)$action['claim_id'];
                     $isRead = !empty($action['action_read_at']);
-                    $rowClass = $isRead ? '' : action_row_class($action);
-                ?>
-                <tr class="<?= e($rowClass) ?> action-click-row <?= $isRead ? 'action-read-row' : '' ?>" data-claim-url="<?= e($claimUrl) ?>">
-                    <td class="text-nowrap">
-                        <?= action_due_hint($action) ?>
-                        <div class="mt-1">
-                            <?php if ($isRead): ?>
-                                <span class="badge bg-light text-dark border">Gelesen</span>
-                            <?php else: ?>
-                                <?= action_traffic_badge($action) ?>
-                            <?php endif; ?>
-                        </div>
-                    </td>
-                    <td>
-                        <strong><?= e($action['title']) ?></strong>
-                        <?php if ($action['description']): ?>
-                            <div class="small text-muted"><?= e($action['description']) ?></div>
-                        <?php endif; ?>
-                        <div class="small text-muted mt-1">Angelegt von: <?= e($action['created_by_name'] ?? '-') ?> · Alter: <?= action_age_days($action) ?> Tage</div>
-                    </td>
-                    <td>
-                        <a href="<?= e($claimUrl) ?>" class="claim-open-link">
-                            <span class="fw-bold claim-open-title"><?= e($action['claim_number']) ?></span>
-                            <span class="badge text-bg-light ms-1">Reklamation öffnen</span>
-                        </a>
-                        <div class="mt-1"><?= location_badge(isset($action['standort_id']) ? (int)$action['standort_id'] : null) ?></div>
-                        <div class="small text-muted"><?= e($action['partner_name']) ?> · <?= e($action['short_description']) ?></div>
-                        <div class="small mt-1">
-                            Priorität: <?= e(priority_label($action['priority'])) ?> · Fallstatus: <?= status_badge($action['claim_status']) ?>
-                        </div>
-                    </td>
-                    <td>
-                        <span class="badge bg-secondary"><?= e($action['step_key']) ?></span>
-                        <div class="small text-muted mt-1"><?= e($action['step_title'] ?? '') ?></div>
-                    </td>
-                    <td><?= status_badge($action['status']) ?></td>
-                    <td class="text-end text-nowrap">
-                        <div class="action-btn-group">
-                            <a href="<?= e($claimUrl) ?>" class="btn btn-sm btn-outline-dark">Reklamation öffnen</a>
+                    $trafficLevel = $action['status'] === 'done'
+                        ? 'done'
+                        : action_traffic_level($action);
+                    $rowVisualClass = $trafficLevel === 'done'
+                        ? 'is-done'
+                        : 'is-' . $trafficLevel;
 
+                    $dueDateValue = trim((string)($action['due_date'] ?? ''));
+                    $dueDateLabel = '-';
+                    $dueStateLabel = 'Keine Frist';
+                    $dueStateClass = 'text-muted';
+
+                    if ($dueDateValue !== '') {
+                        $dueTimestamp = strtotime($dueDateValue);
+                        $dueDateLabel = $dueTimestamp
+                            ? date('d.m.Y', $dueTimestamp)
+                            : $dueDateValue;
+
+                        if ($action['status'] === 'done') {
+                            $dueStateLabel = 'Abgeschlossen';
+                            $dueStateClass = 'text-success';
+                        } elseif ($dueDateValue < date('Y-m-d')) {
+                            $dueStateLabel = 'Überfällig';
+                            $dueStateClass = 'text-danger';
+                        } elseif ($dueDateValue === date('Y-m-d')) {
+                            $dueStateLabel = 'Heute fällig';
+                            $dueStateClass = 'text-warning';
+                        } elseif ($trafficLevel === 'yellow') {
+                            $dueStateLabel = 'Achtung';
+                            $dueStateClass = 'text-warning';
+                        } elseif ($trafficLevel === 'red') {
+                            $dueStateLabel = 'Kritisch';
+                            $dueStateClass = 'text-danger';
+                        } else {
+                            $dueStateLabel = 'Im Zeitplan';
+                            $dueStateClass = 'text-success';
+                        }
+                    }
+                ?>
+                <tr
+                    class="action-click-row <?= e($rowVisualClass) ?> <?= $isRead ? '' : 'is-unread' ?>"
+                    data-claim-url="<?= e($claimUrl) ?>"
+                >
+                    <td class="action-due-cell">
+                        <div class="action-due-date"><?= e($dueDateLabel) ?></div>
+                        <div class="action-due-state <?= e($dueStateClass) ?>">
+                            <?= e($dueStateLabel) ?>
+                        </div>
+
+                        <?php if (!$isRead): ?>
+                            <div class="action-new-indicator">Neu</div>
+                        <?php endif; ?>
+                    </td>
+
+                    <td class="action-main-cell">
+                        <div class="action-title"><?= e($action['title']) ?></div>
+
+                        <?php if ($action['description']): ?>
+                            <div class="action-description"><?= e($action['description']) ?></div>
+                        <?php endif; ?>
+
+                        <div class="action-claim-line">
+                            <a href="<?= e($claimUrl) ?>" class="action-claim-number">
+                                <?= e($action['claim_number']) ?>
+                            </a>
+                            <span class="action-claim-context">
+                                <?= e($action['partner_name']) ?> · <?= e($action['short_description']) ?>
+                            </span>
+                        </div>
+
+                        <div class="action-meta-line">
+                            <span>Priorität: <?= e(priority_label($action['priority'])) ?></span>
+                            <span>Angelegt von: <?= e($action['created_by_name'] ?? '-') ?></span>
+                            <span>Alter: <?= action_age_days($action) ?> Tage</span>
+                        </div>
+                    </td>
+
+                    <td class="action-location-cell">
+                        <?= location_badge(isset($action['standort_id']) ? (int)$action['standort_id'] : null) ?>
+                    </td>
+
+                    <td class="action-step-cell">
+                        <span class="badge bg-secondary"><?= e($action['step_key']) ?></span>
+                        <?php if (!empty($action['step_title'])): ?>
+                            <div class="action-step-title"><?= e($action['step_title']) ?></div>
+                        <?php endif; ?>
+                    </td>
+
+                    <td class="action-status-cell">
+                        <?= status_badge($action['status']) ?>
+                    </td>
+
+                    <td class="action-controls-cell text-end">
+                        <div class="action-btn-group">
                             <?php if (can_edit()): ?>
-                                <?php if ($action['status'] !== 'done'): ?>
+                                <?php if ($action['status'] === 'open'): ?>
                                     <form method="post" action="action_update.php" class="d-inline">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="claim_id" value="<?= (int)$action['claim_id'] ?>">
@@ -282,6 +644,9 @@ require __DIR__ . '/header.php';
                                         <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
                                         <button class="btn btn-sm btn-outline-primary">In Arbeit</button>
                                     </form>
+                                <?php endif; ?>
+
+                                <?php if ($action['status'] !== 'done'): ?>
                                     <form method="post" action="action_update.php" class="d-inline">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="claim_id" value="<?= (int)$action['claim_id'] ?>">
@@ -300,24 +665,152 @@ require __DIR__ . '/header.php';
                                         <button class="btn btn-sm btn-outline-secondary">Wieder öffnen</button>
                                     </form>
                                 <?php endif; ?>
+                            <?php else: ?>
+                                <span class="small text-muted">Nur ansehen</span>
                             <?php endif; ?>
                         </div>
                     </td>
                 </tr>
             <?php endforeach; ?>
+
             <?php if (!$actions): ?>
-                <tr><td colspan="6" class="text-center text-muted py-5">Keine passenden Maßnahmen gefunden.</td></tr>
+                <tr>
+                    <td colspan="6" class="action-empty">Keine passenden Maßnahmen gefunden.</td>
+                </tr>
             <?php endif; ?>
             </tbody>
         </table>
+    </div>
+
+    <!-- Smartphone / kleines Tablet -->
+    <div class="action-mobile-list d-lg-none">
+        <?php foreach ($actions as $action): ?>
+            <?php
+                $claimUrl = 'action_read_open.php?action_id=' . (int)$action['id'] . '&claim_id=' . (int)$action['claim_id'];
+                $isRead = !empty($action['action_read_at']);
+                $trafficLevel = $action['status'] === 'done'
+                    ? 'done'
+                    : action_traffic_level($action);
+                $cardVisualClass = $trafficLevel === 'done'
+                    ? 'is-done'
+                    : 'is-' . $trafficLevel;
+
+                $dueDateValue = trim((string)($action['due_date'] ?? ''));
+                $dueDateLabel = '-';
+                $dueStateLabel = 'Keine Frist';
+                $dueStateClass = 'text-muted';
+
+                if ($dueDateValue !== '') {
+                    $dueTimestamp = strtotime($dueDateValue);
+                    $dueDateLabel = $dueTimestamp
+                        ? date('d.m.Y', $dueTimestamp)
+                        : $dueDateValue;
+
+                    if ($action['status'] === 'done') {
+                        $dueStateLabel = 'Abgeschlossen';
+                        $dueStateClass = 'text-success';
+                    } elseif ($dueDateValue < date('Y-m-d')) {
+                        $dueStateLabel = 'Überfällig';
+                        $dueStateClass = 'text-danger';
+                    } elseif ($dueDateValue === date('Y-m-d')) {
+                        $dueStateLabel = 'Heute fällig';
+                        $dueStateClass = 'text-warning';
+                    } elseif ($trafficLevel === 'yellow') {
+                        $dueStateLabel = 'Achtung';
+                        $dueStateClass = 'text-warning';
+                    } elseif ($trafficLevel === 'red') {
+                        $dueStateLabel = 'Kritisch';
+                        $dueStateClass = 'text-danger';
+                    } else {
+                        $dueStateLabel = 'Im Zeitplan';
+                        $dueStateClass = 'text-success';
+                    }
+                }
+            ?>
+            <div
+                class="action-mobile-card <?= e($cardVisualClass) ?> <?= $isRead ? '' : 'is-unread' ?>"
+                data-claim-url="<?= e($claimUrl) ?>"
+            >
+                <div class="action-mobile-top">
+                    <a href="<?= e($claimUrl) ?>" class="action-claim-number">
+                        <?= e($action['claim_number']) ?>
+                    </a>
+
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <?php if (!$isRead): ?>
+                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Neu</span>
+                        <?php endif; ?>
+                        <?= status_badge($action['status']) ?>
+                    </div>
+                </div>
+
+                <div class="action-mobile-title"><?= e($action['title']) ?></div>
+
+                <?php if ($action['description']): ?>
+                    <div class="action-mobile-description"><?= e($action['description']) ?></div>
+                <?php endif; ?>
+
+                <div class="action-mobile-meta">
+                    <span><?= location_badge(isset($action['standort_id']) ? (int)$action['standort_id'] : null) ?></span>
+                    <span class="badge bg-secondary"><?= e($action['step_key']) ?></span>
+                    <span><?= e($action['partner_name']) ?> · <?= e($action['short_description']) ?></span>
+                </div>
+
+                <div class="action-mobile-footer">
+                    <div>
+                        <div class="action-due-date"><?= e($dueDateLabel) ?></div>
+                        <div class="action-due-state <?= e($dueStateClass) ?>"><?= e($dueStateLabel) ?></div>
+                    </div>
+
+                    <div class="action-mobile-buttons">
+                        <?php if (can_edit()): ?>
+                            <?php if ($action['status'] === 'open'): ?>
+                                <form method="post" action="action_update.php" class="d-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="claim_id" value="<?= (int)$action['claim_id'] ?>">
+                                    <input type="hidden" name="action_id" value="<?= (int)$action['id'] ?>">
+                                    <input type="hidden" name="status" value="in_progress">
+                                    <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+                                    <button class="btn btn-sm btn-outline-primary">In Arbeit</button>
+                                </form>
+                            <?php endif; ?>
+
+                            <?php if ($action['status'] !== 'done'): ?>
+                                <form method="post" action="action_update.php" class="d-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="claim_id" value="<?= (int)$action['claim_id'] ?>">
+                                    <input type="hidden" name="action_id" value="<?= (int)$action['id'] ?>">
+                                    <input type="hidden" name="status" value="done">
+                                    <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+                                    <button class="btn btn-sm btn-success">Erledigt</button>
+                                </form>
+                            <?php else: ?>
+                                <form method="post" action="action_update.php" class="d-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="claim_id" value="<?= (int)$action['claim_id'] ?>">
+                                    <input type="hidden" name="action_id" value="<?= (int)$action['id'] ?>">
+                                    <input type="hidden" name="status" value="open">
+                                    <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+                                    <button class="btn btn-sm btn-outline-secondary">Wieder öffnen</button>
+                                </form>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+        <?php endforeach; ?>
+
+        <?php if (!$actions): ?>
+            <div class="action-empty">Keine passenden Maßnahmen gefunden.</div>
+        <?php endif; ?>
     </div>
 </div>
 
 <script>
 document.addEventListener('click', function (event) {
-    const row = event.target.closest('tr.action-click-row');
+    const clickableItem = event.target.closest('.action-click-row, .action-mobile-card');
 
-    if (!row) {
+    if (!clickableItem) {
         return;
     }
 
@@ -325,7 +818,7 @@ document.addEventListener('click', function (event) {
         return;
     }
 
-    const url = row.getAttribute('data-claim-url');
+    const url = clickableItem.getAttribute('data-claim-url');
 
     if (url) {
         window.location.href = url;

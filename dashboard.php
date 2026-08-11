@@ -53,27 +53,13 @@ function dashboard_claim_user_scope_condition(int $userId): array
 
 [$dashboardUserScopeSql, $dashboardUserScopeParams] = dashboard_claim_user_scope_condition($dashboardUserId);
 
-$counts = [
-    'new' => 0,
-    'in_progress' => 0,
-    'overdue' => 0,
-    'closed' => 0,
-];
 
-foreach ($counts as $status => $_) {
-    $stmt = $db->prepare('SELECT COUNT(*) FROM claims c WHERE c.status = ?' . $locationSql . $dashboardUserScopeSql);
-    $stmt->execute(array_merge([$status], $locationParams, $dashboardUserScopeParams));
-    $counts[$status] = (int)$stmt->fetchColumn();
-}
-
-$dashboardActionWhereSql = "WHERE a.status NOT IN ('done','cancelled')" . $locationSql;
-$dashboardActionParams = $locationParams;
-
-if (!$dashboardIsAdmin) {
-    // Der Bereich "Meine Maßnahmen" zeigt für normale User nur direkt zugewiesene Maßnahmen.
-    $dashboardActionWhereSql .= " AND a.responsible_user_id = ?";
-    $dashboardActionParams[] = $dashboardUserId;
-}
+// Das Dashboard ist arbeitsorientiert:
+// Die Maßnahmen-Zusammenfassung und die Maßnahmenliste zeigen immer nur die eigenen Aufgaben.
+$dashboardActionWhereSql = "WHERE a.status NOT IN ('done','cancelled')"
+    . $locationSql
+    . " AND a.responsible_user_id = ?";
+$dashboardActionParams = array_merge($locationParams, [$dashboardUserId]);
 
 $dueStmt = $db->prepare("SELECT a.*, c.claim_number, c.short_description, c.standort_id, u.name AS responsible_name
     FROM claim_actions a
@@ -89,12 +75,12 @@ $myActionStmt = $db->prepare("SELECT
     COALESCE(SUM(CASE WHEN a.status IN ('open','in_progress') THEN 1 ELSE 0 END), 0) AS open_count,
     COALESCE(SUM(CASE WHEN a.status IN ('open','in_progress') AND a.due_date IS NOT NULL AND a.due_date < CURDATE() THEN 1 ELSE 0 END), 0) AS overdue_count,
     COALESCE(SUM(CASE WHEN a.status IN ('open','in_progress') AND a.due_date = CURDATE() THEN 1 ELSE 0 END), 0) AS today_count,
-    COALESCE(SUM(CASE WHEN a.status IN ('open','in_progress') AND (a.due_date IS NOT NULL AND a.due_date < CURDATE() OR DATEDIFF(CURDATE(), DATE(a.created_at)) >= 11) THEN 1 ELSE 0 END), 0) AS red_count
+    COALESCE(SUM(CASE WHEN a.status = 'done' THEN 1 ELSE 0 END), 0) AS done_count
     FROM claim_actions a
     JOIN claims c ON c.id = a.claim_id
     WHERE a.responsible_user_id = ?" . $locationSql);
 $myActionStmt->execute(array_merge([(int)current_user()['id']], $locationParams));
-$myActionCounts = $myActionStmt->fetch() ?: ['open_count' => 0, 'overdue_count' => 0, 'today_count' => 0, 'red_count' => 0];
+$myActionCounts = $myActionStmt->fetch() ?: ['open_count' => 0, 'overdue_count' => 0, 'today_count' => 0, 'done_count' => 0];
 
 $latestStmt = $db->prepare("SELECT c.*, u.name AS responsible_name
     FROM claims c
@@ -107,14 +93,6 @@ $latestClaims = $latestStmt->fetchAll();
 
 $selectedLocationName = locations_enabled() ? (selected_location()['name'] ?? 'Alle Standorte') : null;
 
-$dashboardHeadline = $dashboardIsAdmin ? 'Admin-Dashboard' : 'Mein Dashboard';
-$dashboardScopeBadge = $dashboardIsAdmin ? 'Admin-Gesamtansicht' : 'Mein Bereich';
-$dashboardScopeText = $dashboardIsAdmin
-    ? 'Du siehst als Admin alle Reklamationen und Maßnahmen im aktuell erlaubten Standortbereich.'
-    : 'Du siehst hier alles, was dir direkt zugeteilt ist, über deine Gruppe in deinen Verantwortungsbereich fällt oder bei dem dir eine Maßnahme zugewiesen wurde.';
-$dashboardInfoText = $dashboardIsAdmin
-    ? 'Admin-Übersicht über alle Reklamationen, Fristen und Maßnahmen im erlaubten Standortbereich.'
-    : 'Persönliche Übersicht über deine eigenen Maßnahmen und Reklamationen aus deinem Verantwortungs-, Gruppen- oder Maßnahmenbereich.';
 
 function dashboard_claim_href(int $claimId): string
 {
@@ -133,109 +111,58 @@ function dashboard_action_href(array $action): string
     return 'claim_view.php?id=' . $claimId . '#actions';
 }
 
-function dashboard_info(string $text): string
-{
-    return '<span class="dashboard-info-wrap no-print">'
-        . '<button type="button" class="dashboard-info-icon" aria-label="Info anzeigen" title="Info">i</button>'
-        . '<span class="dashboard-info-text" role="tooltip">' . e($text) . '</span>'
-        . '</span>';
-}
 
 require __DIR__ . '/header.php';
 ?>
 
 
 <style>
-    .dashboard-user-focus .dashboard-hero {
-        border: 0;
-        border-radius: 28px;
-        overflow: hidden;
-        background:
-            radial-gradient(circle at top right, rgba(13, 110, 253, .16), transparent 34%),
-            linear-gradient(135deg, #ffffff 0%, #f8fbff 58%, #eef5ff 100%);
-        box-shadow: 0 18px 60px rgba(15, 23, 42, .08);
-    }
-
-    .dashboard-user-focus .dashboard-scope-badge {
-        display: inline-flex;
-        align-items: center;
-        padding: .42rem .75rem;
-        border-radius: 999px;
-        background: #fff;
-        border: 1px solid rgba(148, 163, 184, .28);
-        color: #475569;
-        font-size: .78rem;
-        font-weight: 900;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, .05);
-    }
-
-    .dashboard-user-focus .dashboard-actions {
+    .dashboard-user-focus .dashboard-page-head {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: .6rem;
-    }
-
-    .dashboard-user-focus .dashboard-actions .btn {
-        border-radius: 999px;
-        font-weight: 800;
-        padding: .72rem 1rem;
-    }
-
-    .dashboard-user-focus .dashboard-section-head {
-        display: flex;
+        align-items: flex-end;
         justify-content: space-between;
-        align-items: end;
         gap: 1rem;
-        margin-bottom: .9rem;
+        margin-bottom: 1rem;
     }
 
-    .dashboard-user-focus .dashboard-section-kicker {
-        color: #0d6efd;
-        font-size: .76rem;
-        line-height: 1;
-        font-weight: 950;
-        letter-spacing: .08em;
-        text-transform: uppercase;
-        margin-bottom: .35rem;
-    }
-
-    .dashboard-user-focus .dashboard-section-head h2 {
+    .dashboard-user-focus .dashboard-page-head h1 {
         margin: 0;
         color: #0f172a;
-        font-size: 1.22rem;
-        font-weight: 950;
-        letter-spacing: -.02em;
+        font-size: clamp(1.55rem, 3vw, 2.15rem);
+        font-weight: 900;
+        letter-spacing: -.03em;
     }
 
-    .dashboard-user-focus .dashboard-section-head p {
-        margin: .25rem 0 0;
+    .dashboard-user-focus .dashboard-page-context {
+        margin-top: .25rem;
         color: #64748b;
-        font-size: .92rem;
+        font-size: .9rem;
     }
 
-    .dashboard-user-focus .my-action-strip {
-        margin-top: .85rem;
-        margin-bottom: 1.5rem;
+    .dashboard-user-focus .dashboard-view-label {
+        color: #64748b;
+        font-size: .78rem;
+        font-weight: 800;
+        white-space: nowrap;
     }
 
-    .dashboard-user-focus .my-action-chip,
-    .dashboard-user-focus .stat-card,
-    .dashboard-user-focus .content-card {
-        transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
-    }
 
-    .dashboard-user-focus .my-action-chip:hover,
-    .dashboard-user-focus .stat-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 16px 34px rgba(15, 23, 42, .075);
-    }
+
+
+
+
 
     .dashboard-user-focus .stat-card,
     .dashboard-user-focus .content-card {
         border: 1px solid rgba(148, 163, 184, .18);
-        border-radius: 22px;
-        box-shadow: 0 10px 26px rgba(15, 23, 42, .045);
+        border-radius: 18px;
+        box-shadow: 0 8px 22px rgba(15, 23, 42, .04);
+        transition: transform .15s ease, box-shadow .15s ease;
+    }
+
+    .dashboard-user-focus .stat-card:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 12px 28px rgba(15, 23, 42, .065);
     }
 
     .dashboard-user-focus .content-card {
@@ -251,35 +178,162 @@ require __DIR__ . '/header.php';
     }
 
     @media (max-width: 991.98px) {
-        .dashboard-user-focus .dashboard-actions {
-            justify-content: flex-start;
-        }
-
-        .dashboard-user-focus .dashboard-section-head {
-            align-items: flex-start;
-            flex-direction: column;
-        }
     }
 
     @media (max-width: 575.98px) {
-        .dashboard-user-focus .dashboard-hero {
-            border-radius: 22px;
+        .dashboard-user-focus .dashboard-page-head {
+            align-items: flex-start;
+            margin-bottom: .8rem;
         }
 
-        .dashboard-user-focus .dashboard-hero .card-body {
-            padding: 1.1rem !important;
+        .dashboard-user-focus .dashboard-view-label {
+            display: none;
         }
 
-        .dashboard-user-focus .dashboard-actions {
-            display: grid;
-            grid-template-columns: 1fr;
-            width: 100%;
-        }
 
-        .dashboard-user-focus .dashboard-actions .btn {
-            width: 100%;
+
+
+        .dashboard-user-focus .stat-card,
+        .dashboard-user-focus .content-card {
+            border-radius: 16px;
         }
     }
+
+    .dashboard-user-focus .content-card .card-header {
+        min-height: 52px;
+    }
+
+
+    .dashboard-user-focus .dashboard-measure-cards .stat-card {
+        min-height: 108px;
+        background: #ffffff;
+    }
+
+    .dashboard-user-focus .dashboard-measure-cards .text-muted {
+        font-size: .9rem;
+        font-weight: 650;
+    }
+
+    .dashboard-user-focus .dashboard-measure-cards .value {
+        margin-top: .35rem;
+        color: #0f172a;
+        font-size: 1.85rem;
+        font-weight: 900;
+        line-height: 1;
+    }
+
+    .dashboard-user-focus .dashboard-measure-cards a:focus-visible .stat-card {
+        outline: 3px solid rgba(13, 110, 253, .22);
+        outline-offset: 2px;
+    }
+
+    @media (max-width: 575.98px) {
+        .dashboard-user-focus .dashboard-measure-cards {
+            --bs-gutter-x: .65rem;
+            --bs-gutter-y: .65rem;
+        }
+
+        .dashboard-user-focus .dashboard-measure-cards .stat-card {
+            min-height: 94px;
+            padding: .85rem !important;
+        }
+
+        .dashboard-user-focus .dashboard-measure-cards .text-muted {
+            font-size: .82rem;
+        }
+
+        .dashboard-user-focus .dashboard-measure-cards .value {
+            font-size: 1.55rem;
+        }
+    }
+
+
+    .dashboard-user-focus .dashboard-measure-cards .stat-help {
+        margin-top: .45rem;
+        color: #64748b;
+        font-size: .78rem;
+        line-height: 1.35;
+    }
+
+    .dashboard-user-focus .dashboard-measure-cards .stat-card {
+        min-height: 138px;
+    }
+
+    @media (max-width: 575.98px) {
+        .dashboard-user-focus .dashboard-measure-cards .stat-card {
+            min-height: 126px;
+        }
+
+        .dashboard-user-focus .dashboard-measure-cards .stat-help {
+            font-size: .72rem;
+            line-height: 1.3;
+        }
+    }
+
+
+    .dashboard-user-focus .action-compact-table {
+        min-width: 620px;
+        font-size: .84rem;
+    }
+
+    .dashboard-user-focus .action-compact-table th {
+        padding: .7rem .65rem;
+        color: #475569;
+        font-size: .74rem;
+        font-weight: 800;
+        letter-spacing: .025em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .dashboard-user-focus .action-compact-table td {
+        padding: .72rem .65rem;
+        vertical-align: middle;
+    }
+
+    .dashboard-user-focus .action-number-cell {
+        width: 30%;
+        min-width: 170px;
+    }
+
+    .dashboard-user-focus .action-title-cell {
+        width: 32%;
+        min-width: 175px;
+    }
+
+    .dashboard-user-focus .action-location-cell {
+        width: 16%;
+        min-width: 105px;
+        white-space: nowrap;
+    }
+
+    .dashboard-user-focus .action-due-cell {
+        width: 22%;
+        min-width: 145px;
+        white-space: nowrap;
+    }
+
+    .dashboard-user-focus .action-problem-text {
+        max-width: 210px;
+        margin-top: .2rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dashboard-user-focus .action-compact-table .badge {
+        max-width: 100%;
+        white-space: normal;
+        text-align: left;
+    }
+
+
+    .dashboard-user-focus .table-modern th:nth-child(2),
+    .dashboard-user-focus .table-modern td:nth-child(2) {
+        width: 1%;
+        white-space: nowrap;
+    }
+
 </style>
 
 
@@ -290,116 +344,60 @@ require __DIR__ . '/header.php';
         </div>
     <?php endif; ?>
 
-    <div class="card dashboard-hero mb-4">
-        <div class="card-body p-4 p-lg-5">
-            <div class="row g-4 align-items-center">
-                <div class="col-lg-8">
-                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                        <div class="dashboard-kicker mb-0">
-                            Übersicht<?= $selectedLocationName ? ' · ' . e($selectedLocationName) : '' ?>
-                        </div>
-                        <span class="dashboard-scope-badge"><?= e($dashboardScopeBadge) ?></span>
-                    </div>
-                    <h1 class="dashboard-title display-6 fw-bold mb-2 dashboard-label-with-info"><?= e($dashboardHeadline) ?><?= dashboard_info($dashboardInfoText) ?></h1>
-                    <div class="dashboard-subtitle">
-                        <?= e($dashboardScopeText) ?>
-                    </div>
-                </div>
-
-                <div class="col-lg-4">
-                    <div class="dashboard-actions">
-                        <a href="my_actions.php" class="btn btn-outline-primary">Meine Maßnahmen</a>
-                        <a href="claims.php" class="btn btn-outline-secondary">Reklamationen</a>
-                        <?php if (can_edit()): ?>
-                            <a href="claim_create.php" class="btn btn-primary">+ Neue Reklamation</a>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-
-            <div class="dashboard-section-head mt-4">
-                <div>
-                    <div class="dashboard-section-kicker">Meine Aufgaben</div>
-                    <h2>Meine Maßnahmen</h2>
-                    <p>Direkt an dich zugewiesene Maßnahmen mit Fristen und Ampelstatus.</p>
-                </div>
-                <a href="my_actions.php" class="btn btn-sm btn-outline-primary rounded-pill">Zur Maßnahmenliste</a>
-            </div>
-
-            <div class="my-action-strip">
-                <a href="my_actions.php?status=open" class="my-action-chip primary">
-                    <span class="label dashboard-label-with-info">Offen<?= dashboard_info('Alle Maßnahmen, die dir zugeordnet sind und den Status Offen oder In Bearbeitung haben.') ?></span>
-                    <span class="num"><?= (int)($myActionCounts['open_count'] ?? 0) ?></span>
-                </a>
-                <a href="my_actions.php?status=overdue" class="my-action-chip danger">
-                    <span class="label dashboard-label-with-info">Überfällig<?= dashboard_info('Deine offenen Maßnahmen, deren Fristdatum bereits überschritten ist.') ?></span>
-                    <span class="num"><?= (int)($myActionCounts['overdue_count'] ?? 0) ?></span>
-                </a>
-                <a href="my_actions.php?status=today" class="my-action-chip warning">
-                    <span class="label dashboard-label-with-info">Heute<?= dashboard_info('Deine offenen Maßnahmen, die heute fällig sind.') ?></span>
-                    <span class="num"><?= (int)($myActionCounts['today_count'] ?? 0) ?></span>
-                </a>
-                <a href="my_actions.php" class="my-action-chip danger">
-                    <span class="label dashboard-label-with-info">Rot<?= dashboard_info('Rote Maßnahmen sind offen oder in Bearbeitung und entweder überfällig oder seit mindestens 11 Tagen offen.') ?></span>
-                    <span class="num"><?= (int)($myActionCounts['red_count'] ?? 0) ?></span>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <div class="dashboard-section-head mb-3">
+    <div class="dashboard-page-head">
         <div>
-            <div class="dashboard-section-kicker"><?= $dashboardIsAdmin ? 'Alle Fälle' : 'Mein Bereich' ?></div>
-            <h2><?= $dashboardIsAdmin ? 'Reklamationen gesamt' : 'Reklamationen in meinem Bereich' ?></h2>
-            <p><?= $dashboardIsAdmin ? 'Statusübersicht aller Reklamationen im erlaubten Standortbereich.' : 'Reklamationen, für die du verantwortlich bist, deren Gruppe dir zugeordnet ist oder in denen dir eine Maßnahme zugewiesen wurde.' ?></p>
+            <h1>Dashboard</h1>
+            <div class="dashboard-page-context">
+                <?= $selectedLocationName ? e($selectedLocationName) . ' · ' : '' ?>
+                <?= $dashboardIsAdmin ? 'Gesamtübersicht' : 'Mein Verantwortungsbereich' ?>
+            </div>
         </div>
-        <a href="claims.php" class="btn btn-sm btn-outline-primary rounded-pill">Reklamationen öffnen</a>
+        <div class="dashboard-view-label">
+            <?= $dashboardIsAdmin ? 'Admin-Ansicht' : 'Persönliche Ansicht' ?>
+        </div>
     </div>
 
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
-                        <div class="text-muted small fw-semibold dashboard-label-with-info">Neu<?= dashboard_info('Neue Reklamationen, die erfasst wurden, aber noch nicht aktiv bearbeitet werden.') ?></div>
-                        <div class="value"><?= (int)$counts['new'] ?></div>
-                    </div>
-                    <div class="stat-icon text-primary">N</div>
+    <h2 class="h6 fw-bold mb-3">Meine Maßnahmen</h2>
+
+    <div class="row g-3 mb-4 dashboard-measure-cards">
+        <div class="col-6 col-md-3">
+            <a class="text-decoration-none" href="my_actions.php?status=open">
+                <div class="card stat-card p-3 h-100 border-primary">
+                    <div class="text-muted">Offen</div>
+                    <div class="value"><?= (int)($myActionCounts['open_count'] ?? 0) ?></div>
+                    <div class="stat-help">Noch nicht abgeschlossene Maßnahmen.</div>
                 </div>
-            </div>
+            </a>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
-                        <div class="text-muted small fw-semibold dashboard-label-with-info">In Bearbeitung<?= dashboard_info('Reklamationen, an denen bereits gearbeitet wird. D-Schritte oder Maßnahmen sind in Bearbeitung.') ?></div>
-                        <div class="value"><?= (int)$counts['in_progress'] ?></div>
-                    </div>
-                    <div class="stat-icon text-primary">↻</div>
+
+        <div class="col-6 col-md-3">
+            <a class="text-decoration-none" href="my_actions.php?status=overdue">
+                <div class="card stat-card p-3 h-100">
+                    <div class="text-muted">Überfällig</div>
+                    <div class="value text-danger"><?= (int)($myActionCounts['overdue_count'] ?? 0) ?></div>
+                    <div class="stat-help">Die hinterlegte Frist ist überschritten.</div>
                 </div>
-            </div>
+            </a>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
-                        <div class="text-muted small fw-semibold dashboard-label-with-info">Überfällig<?= dashboard_info('Reklamationen mit Status Überfällig. Diese Fälle brauchen besondere Aufmerksamkeit.') ?></div>
-                        <div class="value text-danger"><?= (int)$counts['overdue'] ?></div>
-                    </div>
-                    <div class="stat-icon text-danger">!</div>
+
+        <div class="col-6 col-md-3">
+            <a class="text-decoration-none" href="my_actions.php?status=today">
+                <div class="card stat-card p-3 h-100">
+                    <div class="text-muted">Heute fällig</div>
+                    <div class="value text-warning"><?= (int)($myActionCounts['today_count'] ?? 0) ?></div>
+                    <div class="stat-help">Diese Maßnahmen sind heute zu erledigen.</div>
                 </div>
-            </div>
+            </a>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card stat-card p-3">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
-                        <div class="text-muted small fw-semibold dashboard-label-with-info">Abgeschlossen<?= dashboard_info('Geschlossene Reklamationen. Diese Fälle sind fachlich abgeschlossen und dokumentiert.') ?></div>
-                        <div class="value text-success"><?= (int)$counts['closed'] ?></div>
-                    </div>
-                    <div class="stat-icon text-success">✓</div>
+
+        <div class="col-6 col-md-3">
+            <a class="text-decoration-none" href="my_actions.php?status=done">
+                <div class="card stat-card p-3 h-100">
+                    <div class="text-muted">Erledigt</div>
+                    <div class="value text-success"><?= (int)($myActionCounts['done_count'] ?? 0) ?></div>
+                    <div class="stat-help">Bereits erfolgreich abgeschlossene Maßnahmen.</div>
                 </div>
-            </div>
+            </a>
         </div>
     </div>
 
@@ -407,7 +405,7 @@ require __DIR__ . '/header.php';
         <div class="col-lg-7">
             <div class="card content-card">
                 <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span class="dashboard-label-with-info"><?= $dashboardIsAdmin ? 'Aktuelle Reklamationen' : 'Aktuelle Reklamationen in meinem Bereich' ?><?= dashboard_info($dashboardIsAdmin ? 'Die zuletzt angelegten Reklamationen im erlaubten Standortbereich.' : 'Die zuletzt angelegten Reklamationen, die dir direkt oder über deine Gruppe zugeordnet sind.') ?></span>
+                    <span><?= $dashboardIsAdmin ? 'Aktuelle Reklamationen' : 'Aktuelle Reklamationen in meinem Bereich' ?></span>
                     <a href="claims.php" class="btn btn-sm btn-outline-primary">Alle anzeigen</a>
                 </div>
 
@@ -417,6 +415,7 @@ require __DIR__ . '/header.php';
                         <thead class="table-light">
                         <tr>
                             <th>Nr.</th>
+                            <th>Standort</th>
                             <th>Partner</th>
                             <th>Problem</th>
                             <th>Status</th>
@@ -429,7 +428,9 @@ require __DIR__ . '/header.php';
                             <tr class="dashboard-click-row" data-href="<?= e($claimHref) ?>">
                                 <td>
                                     <a href="<?= e($claimHref) ?>" class="fw-bold"><?= e($claim['claim_number']) ?></a>
-                                    <div class="mt-1"><?= location_badge(isset($claim['standort_id']) ? (int)$claim['standort_id'] : null) ?></div>
+                                </td>
+                                <td class="text-nowrap">
+                                    <?= location_badge(isset($claim['standort_id']) ? (int)$claim['standort_id'] : null) ?>
                                 </td>
                                 <td><?= e($claim['partner_name']) ?></td>
                                 <td><?= e($claim['short_description']) ?></td>
@@ -438,7 +439,7 @@ require __DIR__ . '/header.php';
                             </tr>
                         <?php endforeach; ?>
                         <?php if (!$latestClaims): ?>
-                            <tr><td colspan="5" class="text-center text-muted py-4">Keine Reklamationen in deinem Bereich.</td></tr>
+                            <tr><td colspan="6" class="text-center text-muted py-4">Keine Reklamationen in deinem Bereich.</td></tr>
                         <?php endif; ?>
                         </tbody>
                     </table>
@@ -483,32 +484,58 @@ require __DIR__ . '/header.php';
         <div class="col-lg-5">
             <div class="card content-card">
                 <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span class="dashboard-label-with-info"><?= $dashboardIsAdmin ? 'Offene Maßnahmen' : 'Meine offenen Maßnahmen' ?><?= dashboard_info($dashboardIsAdmin ? 'Die nächsten offenen Maßnahmen im erlaubten Standortbereich.' : 'Die nächsten offenen Maßnahmen, die dir direkt zugewiesen sind.') ?></span>
+                    <span>Meine offenen Maßnahmen</span>
                     <a href="my_actions.php" class="btn btn-sm btn-outline-primary">Meine Liste</a>
                 </div>
 
-                <!-- Desktop / Tablet groß: Liste -->
-                <div class="list-group list-group-flush action-list d-none d-lg-block">
-                    <?php foreach ($actions as $action): ?>
-                        <?php $actionHref = dashboard_action_href($action); ?>
-                        <a class="list-group-item list-group-item-action <?= e(action_row_class($action)) ?>" href="<?= e($actionHref) ?>">
-                            <div class="d-flex justify-content-between gap-2">
-                                <strong><?= e($action['title']) ?></strong>
-                                <span class="badge bg-secondary"><?= e($action['step_key']) ?></span>
-                            </div>
-                            <div class="small text-muted">
-                                <?= e($action['claim_number']) ?> · <?= e($action['short_description']) ?> <?= location_badge(isset($action['standort_id']) ? (int)$action['standort_id'] : null) ?>
-                            </div>
-                            <div class="small mt-1 d-flex flex-wrap gap-2 align-items-center">
-                                <span>Verantwortlich: <?= e($action['responsible_name'] ?? '-') ?></span>
-                                <span>Frist: <?= e($action['due_date'] ?: '-') ?></span>
-                                <?= action_traffic_badge($action) ?>
-                            </div>
-                        </a>
-                    <?php endforeach; ?>
-                    <?php if (!$actions): ?>
-                        <div class="p-4 text-center text-muted">Keine offenen Maßnahmen in deinem Bereich.</div>
-                    <?php endif; ?>
+                <!-- Desktop / Tablet groß: kompakte Tabelle -->
+                <div class="table-responsive d-none d-lg-block">
+                    <table class="table table-hover align-middle mb-0 table-modern action-compact-table">
+                        <thead class="table-light">
+                        <tr>
+                            <th>Nr.</th>
+                            <th>Maßnahme</th>
+                            <th>Standort</th>
+                            <th>Frist</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($actions as $action): ?>
+                            <?php $actionHref = dashboard_action_href($action); ?>
+                            <tr class="dashboard-click-row <?= e(action_row_class($action)) ?>" data-href="<?= e($actionHref) ?>">
+                                <td class="action-number-cell">
+                                    <a href="<?= e($actionHref) ?>" class="fw-bold text-decoration-none">
+                                        <?= e($action['claim_number']) ?>
+                                    </a>
+                                    <div class="small text-muted action-problem-text">
+                                        <?= e($action['short_description']) ?>
+                                    </div>
+                                </td>
+                                <td class="action-title-cell">
+                                    <div class="fw-semibold"><?= e($action['title']) ?></div>
+                                    <span class="badge bg-secondary mt-1"><?= e($action['step_key']) ?></span>
+                                </td>
+                                <td class="action-location-cell">
+                                    <?= location_badge(isset($action['standort_id']) ? (int)$action['standort_id'] : null) ?>
+                                </td>
+                                <td class="action-due-cell">
+                                    <div class="fw-semibold">
+                                        <?= $action['due_date'] ? e(date('d.m.Y', strtotime((string)$action['due_date']))) : '-' ?>
+                                    </div>
+                                    <div class="mt-1"><?= action_traffic_badge($action) ?></div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+
+                        <?php if (!$actions): ?>
+                            <tr>
+                                <td colspan="4" class="text-center text-muted py-4">
+                                    Keine offenen Maßnahmen für dich.
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
                 </div>
 
                 <!-- Smartphone / Tablet klein: Karten -->
@@ -550,7 +577,7 @@ require __DIR__ . '/header.php';
                     <?php endforeach; ?>
 
                     <?php if (!$actions): ?>
-                        <div class="mobile-empty">Keine offenen Maßnahmen in deinem Bereich.</div>
+                        <div class="mobile-empty">Keine offenen Maßnahmen für dich.</div>
                     <?php endif; ?>
                 </div>
             </div>

@@ -67,7 +67,7 @@ $adminPages = [
     <link href="assets/style.css" rel="stylesheet">
     <link href="assets/css/8d-app.css" rel="stylesheet">
 
-    
+
 </head>
 <body>
 <nav class="navbar navbar-expand-xl navbar-light app-navbar-modern sticky-top">
@@ -110,7 +110,9 @@ $adminPages = [
                     </li>
 
                     <?php if (can_edit()): ?>
-                        <li class="nav-item"><a class="nav-link nav-cta<?= nav_active('claim_create.php', $currentPage) ?>" href="claim_create.php">+ Neue Reklamation</a></li>
+                        <li class="nav-item<?= $myOpenActionsCount > 0 ? ' ms-xl-2' : '' ?>">
+                            <a class="nav-link nav-cta<?= nav_active('claim_create.php', $currentPage) ?>" href="claim_create.php">+ Neue Reklamation</a>
+                        </li>
                     <?php endif; ?>
 
                     <?php if (is_admin()): ?>

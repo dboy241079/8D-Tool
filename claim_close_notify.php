@@ -9,6 +9,7 @@ declare(strict_types=1);
  * - Ersteller der Reklamation
  * - User, der den Fall abschließt
  * - Mitglieder der zugeordneten Reklamationsgruppen
+ * - Verantwortliche und Ersteller zusätzlicher Maßnahmen
  *
  * Es wird sauber dedupliziert, damit niemand doppelt eine Mail bekommt.
  */
@@ -118,6 +119,52 @@ function claim_close_group_member_recipients(PDO $db, int $claimId, array &$reci
     }
 }
 
+function claim_close_action_recipients(PDO $db, int $claimId, array &$recipients): void
+{
+    if (!function_exists('db_table_exists') || !db_table_exists('claim_actions')) {
+        return;
+    }
+
+    try {
+        $activeSql = function_exists('db_column_exists') && db_column_exists('users', 'active')
+            ? ' AND u.active = 1'
+            : '';
+
+        $stmt = $db->prepare("SELECT DISTINCT u.id, u.name, u.email
+            FROM users u
+            JOIN (
+                SELECT responsible_user_id AS user_id
+                FROM claim_actions
+                WHERE claim_id = ?
+                  AND responsible_user_id IS NOT NULL
+
+                UNION
+
+                SELECT created_by AS user_id
+                FROM claim_actions
+                WHERE claim_id = ?
+                  AND created_by IS NOT NULL
+            ) involved ON involved.user_id = u.id
+            WHERE u.email IS NOT NULL
+              AND u.email <> ''
+              $activeSql
+            ORDER BY u.name ASC");
+        $stmt->execute([$claimId, $claimId]);
+
+        foreach ($stmt->fetchAll() as $row) {
+            claim_close_add_recipient(
+                $recipients,
+                isset($row['id']) ? (int)$row['id'] : null,
+                $row['name'] ?? null,
+                $row['email'] ?? null,
+                'Maßnahmenbeteiligter'
+            );
+        }
+    } catch (Throwable $e) {
+        error_log('8D close notify action recipients error: ' . $e->getMessage());
+    }
+}
+
 function claim_close_collect_recipients(PDO $db, array $claim, array $actor): array
 {
     $recipients = [];
@@ -147,6 +194,7 @@ function claim_close_collect_recipients(PDO $db, array $claim, array $actor): ar
     );
 
     claim_close_group_member_recipients($db, (int)$claim['id'], $recipients);
+    claim_close_action_recipients($db, (int)$claim['id'], $recipients);
 
     return array_values($recipients);
 }
@@ -164,16 +212,18 @@ function claim_close_send_notifications(PDO $db, array $claim, array $actor): ar
     $groups = claim_close_group_names($db, $claimId);
     $groupLine = $groups ? implode(', ', $groups) : '-';
 
-    $subject = '[8D] Reklamation abgeschlossen: ' . (string)($claim['claim_number'] ?? ('#' . $claimId));
+    $subject = '[8D] Reklamation erledigt und abgeschlossen: ' . (string)($claim['claim_number'] ?? ('#' . $claimId));
 
     $body = "Hallo,\n\n"
-        . "die folgende 8D-Reklamation wurde abgeschlossen:\n\n"
+        . "die Bearbeitung der folgenden 8D-Reklamation wurde vollständig erledigt und abgeschlossen.\n"
+        . "Es bestehen keine offenen zusätzlichen Maßnahmen mehr.\n\n"
         . "Reklamation: " . (string)($claim['claim_number'] ?? '-') . "\n"
         . "Problem: " . (string)($claim['short_description'] ?? '-') . "\n"
         . "Partner: " . (string)($claim['partner_name'] ?? '-') . "\n"
         . "Artikelnummer: " . (string)($claim['article_number'] ?? '-') . "\n"
         . "Priorität: " . (function_exists('priority_label') ? priority_label((string)($claim['priority'] ?? '')) : (string)($claim['priority'] ?? '-')) . "\n"
         . "Gruppen: " . $groupLine . "\n"
+        . "Status: Erledigt / Abgeschlossen\n"
         . "Abgeschlossen von: " . (string)($actor['name'] ?? '-') . "\n"
         . "Abgeschlossen am: " . date('d.m.Y H:i') . "\n\n"
         . "Direkt öffnen:\n" . $url . "\n\n"

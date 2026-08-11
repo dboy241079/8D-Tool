@@ -7,6 +7,7 @@ require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/step_template_helper.php';
 require_once __DIR__ . '/claim_group_helper.php';
 require_once __DIR__ . '/qm_helper.php';
+require_once __DIR__ . '/claim_responsible_action_helper.php';
 require_login();
 require_csrf();
 
@@ -115,6 +116,15 @@ try {
         (string)($problemDescription ?? '')
     );
 
+    $responsibleAction = sync_claim_responsible_start_action(
+        $db,
+        $claimId,
+        $responsibleUserId,
+        $priority,
+        (int)$user['id'],
+        false
+    );
+
     $groupAutomation = ['actions_created' => 0, 'emails_sent' => 0, 'emails_failed' => 0];
     if ($groupIds) {
         save_claim_group_assignments($claimId, $groupIds, (int)$user['id']);
@@ -125,6 +135,14 @@ try {
     }
 
     $historyDetails = $claimNumber . ' wurde angelegt.' . ($sourceNumber ? "\nQuelle: " . ($sourceModule ?: 'unbekannt') . ' · ' . $sourceNumber : '');
+
+    if (($responsibleAction['status'] ?? 'skipped') === 'created') {
+        $historyDetails .= "\nPersönliche D1-Maßnahme für den Verantwortlichen erstellt";
+        if (!empty($responsibleAction['due_date'])) {
+            $historyDetails .= ' · Frist: ' . $responsibleAction['due_date'];
+        }
+    }
+
     if ($groupNames !== '') {
         $historyDetails .= "\nGruppen: " . $groupNames;
         $historyDetails .= "\nAutomatische Maßnahmen: " . (int)($groupAutomation['actions_created'] ?? 0);

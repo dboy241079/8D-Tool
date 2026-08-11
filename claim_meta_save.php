@@ -6,6 +6,8 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/claim_group_helper.php';
 require_once __DIR__ . '/qm_helper.php';
+require_once __DIR__ . '/analytics_access_helper.php';
+require_once __DIR__ . '/claim_responsible_action_helper.php';
 require_login();
 
 if (!can_edit()) {
@@ -267,11 +269,21 @@ $data = [
     'source_number' => claim_meta_null_if_empty($_POST['source_number'] ?? ''),
     'source_url' => claim_meta_null_if_empty($_POST['source_url'] ?? ''),
     'problem_description' => claim_meta_null_if_empty($_POST['problem_description'] ?? ''),
-    'error_category' => qm_clean_value($_POST, 'error_category'),
-    'error_pattern' => qm_clean_value($_POST, 'error_pattern'),
-    'process_area' => qm_clean_value($_POST, 'process_area'),
-    'root_cause_category' => qm_clean_value($_POST, 'root_cause_category'),
 ];
+
+/*
+ * QM-Felder dürfen nur Rollen ändern, die auch die Auswertung sehen.
+ * Bei normalen Mitarbeitern bleiben vorhandene QM-Daten unverändert,
+ * selbst wenn manipulierte POST-Werte gesendet werden.
+ */
+$claimMetaCanSeeAnalytics = analytics_can_view(current_user());
+
+if ($claimMetaCanSeeAnalytics) {
+    $data['error_category'] = qm_clean_value($_POST, 'error_category');
+    $data['error_pattern'] = qm_clean_value($_POST, 'error_pattern');
+    $data['process_area'] = qm_clean_value($_POST, 'process_area');
+    $data['root_cause_category'] = qm_clean_value($_POST, 'root_cause_category');
+}
 
 $labels = [
     'short_description' => 'Titel',
@@ -357,6 +369,31 @@ try {
 
             $changes[] = 'Gruppen: ' . claim_meta_group_names($db, $oldGroupIds) . ' → ' . claim_meta_group_names($db, $selectedGroupIds);
         }
+    }
+
+    $responsibleActionResult = sync_claim_responsible_start_action(
+        $db,
+        $claimId,
+        $responsibleUserId,
+        $priority,
+        (int)current_user()['id'],
+        $responsibleChangedToNewPerson
+    );
+
+    if (($responsibleActionResult['status'] ?? '') === 'created') {
+        $changes[] = 'Persönliche D1-Startmaßnahme für '
+            . claim_meta_user_label($db, $newResponsibleUserId)
+            . ' erstellt'
+            . (!empty($responsibleActionResult['due_date'])
+                ? ' · Frist: ' . $responsibleActionResult['due_date']
+                : '');
+    } elseif (($responsibleActionResult['status'] ?? '') === 'transferred') {
+        $changes[] = 'Offene D1-Startmaßnahme auf '
+            . claim_meta_user_label($db, $newResponsibleUserId)
+            . ' übertragen'
+            . (!empty($responsibleActionResult['due_date'])
+                ? ' · neue Frist: ' . $responsibleActionResult['due_date']
+                : '');
     }
 
     if ($changes) {
